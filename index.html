@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MsgDeDup — Message Deduplication Service</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#f9f9f9;color:#111}
+.wrap{max-width:1200px;margin:0 auto;padding:1.5rem}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;flex-wrap:wrap;gap:10px}
+.brand{display:flex;align-items:center;gap:10px}
+.brand-icon{width:36px;height:36px;border-radius:8px;background:#534AB7;display:flex;align-items:center;justify-content:center}
+.brand-icon svg{width:18px;height:18px;fill:none;stroke:#EEEDFE;stroke-width:2;stroke-linecap:round}
+.brand-name{font-size:16px;font-weight:500;color:#111}
+.brand-sub{font-size:12px;color:#666}
+.server-status{display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 12px;border-radius:100px;border:1px solid #ddd;background:#fff}
+.server-status.online{color:#3B6D11;border-color:#97C459;background:#EAF3DE}
+.server-status.offline{color:#A32D2D;border-color:#F09595;background:#FCEBEB}
+.server-status.checking{color:#854F0B;border-color:#EF9F27;background:#FAEEDA}
+.sdot{width:7px;height:7px;border-radius:50%;background:currentColor;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:1.5rem}
+.stat{background:#f1f1f1;border-radius:8px;padding:14px 16px;transition:transform 0.2s}
+.stat-label{font-size:12px;color:#666;margin-bottom:6px}
+.stat-val{font-size:26px;font-weight:500;line-height:1;transition:all 0.3s}
+.stat-val.blue{color:#185FA5}
+.stat-val.green{color:#3B6D11}
+.stat-val.red{color:#A32D2D}
+.stat-val.amber{color:#854F0B}
+.stat-sub{font-size:11px;color:#999;margin-top:4px}
+.bloom-bar{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px 16px;margin-bottom:1.5rem;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.bloom-title{font-size:12px;font-weight:500;color:#534AB7}
+.bloom-chip{font-size:11px;padding:3px 10px;border-radius:100px;background:#EEEDFE;color:#3C3489;border:1px solid #AFA9EC}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.panel{background:#fff;border:0.5px solid #ddd;border-radius:12px;overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:0.5px solid #eee}
+.panel-title{font-size:13px;font-weight:500;color:#111;display:flex;align-items:center;gap:8px}
+.badge{font-size:10px;padding:2px 8px;border-radius:6px;font-weight:500}
+.badge-purple{background:#EEEDFE;color:#3C3489}
+.badge-teal{background:#E1F5EE;color:#085041}
+.badge-blue{background:#E6F1FB;color:#0C447C}
+textarea{width:100%;background:#f5f5f5;border:0.5px solid #ddd;border-radius:8px;color:#111;font-family:monospace;font-size:12px;padding:12px;resize:none;height:90px;outline:none;transition:border-color 0.2s}
+textarea:focus{border-color:#7F77DD}
+.hash-row{display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 10px;background:#f5f5f5;border-radius:8px;border:0.5px solid #ddd}
+.hash-lbl{font-size:10px;color:#999;white-space:nowrap;font-family:monospace}
+.hash-val{font-size:10px;color:#534AB7;font-family:monospace;word-break:break-all}
+.btn-row{display:flex;gap:8px;margin-top:8px}
+.btn-submit{flex:1;background:#534AB7;color:#EEEDFE;border:none;border-radius:8px;padding:9px 16px;font-size:13px;font-weight:500;cursor:pointer;transition:opacity 0.2s}
+.btn-submit:hover{opacity:0.85}
+.btn-submit:disabled{opacity:0.5;cursor:not-allowed}
+.btn-clear{background:#f5f5f5;color:#666;border:0.5px solid #ddd;border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer}
+.btn-clear:hover{border-color:#7F77DD;color:#534AB7}
+.resp{margin-top:10px;padding:10px 12px;border-radius:8px;font-size:12px;font-family:monospace;white-space:pre-wrap;display:none;animation:fadein 0.3s}
+.resp.ok{background:#EAF3DE;color:#27500A;border:0.5px solid #97C459}
+.resp.dup{background:#FCEBEB;color:#791F1F;border:0.5px solid #F09595}
+.resp.err{background:#FAEEDA;color:#633806;border:0.5px solid #EF9F27}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.quick-wrap{padding:10px 16px 14px;display:flex;flex-wrap:wrap;gap:6px}
+.qbtn{font-size:11px;padding:4px 10px;border-radius:6px;background:#f5f5f5;border:0.5px solid #ddd;color:#666;cursor:pointer;transition:all 0.2s;font-family:monospace}
+.qbtn:hover{border-color:#7F77DD;color:#534AB7}
+.log-wrap{max-height:320px;overflow-y:auto}
+.log-wrap::-webkit-scrollbar{width:3px}
+.log-wrap::-webkit-scrollbar-thumb{background:#ddd;border-radius:4px}
+.log-entry{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:10px 16px;border-bottom:0.5px solid #eee;animation:fadein 0.25s}
+.log-entry:last-child{border-bottom:none}
+.ls{font-size:10px;font-weight:500;padding:2px 7px;border-radius:6px}
+.ls.ok{background:#EAF3DE;color:#27500A}
+.ls.dup{background:#FCEBEB;color:#791F1F}
+.log-msg{font-size:12px;color:#111;word-break:break-word}
+.log-hash{font-size:10px;color:#999;font-family:monospace;margin-top:2px}
+.log-time{font-size:10px;color:#999;white-space:nowrap}
+.empty{padding:32px;text-align:center;color:#999;font-size:13px}
+.tbl-wrap{overflow-x:auto;max-height:320px;overflow-y:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{padding:9px 14px;text-align:left;font-size:10px;font-weight:500;color:#666;border-bottom:0.5px solid #eee;background:#f9f9f9;position:sticky;top:0;text-transform:uppercase;letter-spacing:0.05em}
+td{padding:9px 14px;border-bottom:0.5px solid #eee;color:#111}
+tr:last-child td{border-bottom:none}
+.hash-chip{font-family:monospace;font-size:10px;color:#534AB7}
+.cnt{background:#EEEDFE;color:#3C3489;padding:2px 8px;border-radius:6px;font-size:10px;font-weight:500}
+.ttl-chip{font-size:10px;color:#854F0B;background:#FAEEDA;padding:2px 7px;border-radius:6px}
+.ftr{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:14px;border-top:0.5px solid #eee;font-size:11px;color:#999}
+.tech-tags{display:flex;gap:6px;flex-wrap:wrap}
+.tech{font-size:10px;padding:3px 8px;border-radius:6px;background:#f5f5f5;border:0.5px solid #ddd;color:#666}
+.spinning{display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">MsgDeDup</div>
+        <div class="brand-sub">Message Deduplication Service — MongoDB Connected</div>
+      </div>
+    </div>
+    <div class="server-status checking" id="serverStatus">
+      <div class="sdot"></div>
+      <span id="serverStatusText">Connecting...</span>
+    </div>
+  </div>
+
+  <!-- BLOOM FILTER STATUS BAR -->
+  <div class="bloom-bar">
+    <span class="bloom-title">🌸 Bloom Filter</span>
+    <span class="bloom-chip" id="bf-size">Size: 50,000 bits</span>
+    <span class="bloom-chip" id="bf-hashes">Hash Functions: 7</span>
+    <span class="bloom-chip" id="bf-items">Items Tracked: 0</span>
+    <span class="bloom-chip" id="bf-fpr">False Positive Rate: 0%</span>
+    <span class="bloom-chip" style="background:#E1F5EE;color:#085041;border-color:#5DCAA5">⏱ TTL: 7 days</span>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats">
+    <div class="stat"><div class="stat-label">Total received</div><div class="stat-val blue" id="s-total">0</div><div class="stat-sub">From MongoDB</div></div>
+    <div class="stat"><div class="stat-label">Unique stored</div><div class="stat-val green" id="s-unique">0</div><div class="stat-sub">In database</div></div>
+    <div class="stat"><div class="stat-label">Duplicates blocked</div><div class="stat-val red" id="s-dups">0</div><div class="stat-sub">Ignored</div></div>
+    <div class="stat"><div class="stat-label">Dedup rate</div><div class="stat-val amber" id="s-rate">0%</div><div class="stat-sub">Efficiency</div></div>
+  </div>
+
+  <!-- MAIN GRID -->
+  <div class="grid2">
+    <!-- SUBMIT PANEL -->
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Submit message <span class="badge badge-purple">POST → MongoDB</span></div>
+      </div>
+      <div style="padding:14px 16px 0">
+        <textarea id="msgIn" placeholder="Type your message here...&#10;"></textarea>
+        <div class="hash-row"><span class="hash-lbl">SHA-256</span><span class="hash-val" id="hashPrev">— start typing to preview hash —</span></div>
+        <div class="btn-row">
+          <button class="btn-submit" id="submitBtn" onclick="submitMsg()">Submit to MongoDB</button>
+          <button class="btn-clear" onclick="clearIn()">Clear</button>
+        </div>
+        <div class="resp" id="resp"></div>
+      </div>
+      <div style="padding:10px 16px 6px;font-size:11px;color:#999;border-top:0.5px solid #eee;margin-top:14px">Quick test messages</div>
+      <div class="quick-wrap">
+        <div class="qbtn" onclick="setMsg('Order #12345 placed successfully')">Order #12345</div>
+        <div class="qbtn" onclick="setMsg('Payment of $99.00 received')">Payment $99</div>
+        <div class="qbtn" onclick="setMsg('User login: admin@example.com')">User login</div>
+        <div class="qbtn" onclick="setMsg('Server health check OK')">Health check</div>
+        <div class="qbtn" onclick="setMsg('Webhook received from Stripe: evt_1234')">Webhook</div>
+        <div class="qbtn" onclick="setMsg('Cache invalidated for key: user_session')">Cache bust</div>
+        <div class="qbtn" onclick="setMsg('File upload completed: report.pdf')">File upload</div>
+        <div class="qbtn" onclick="setMsg('Email notification sent to user@mail.com')">Email notif</div>
+      </div>
+    </div>
+
+    <!-- ACTIVITY LOG -->
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Activity log <span class="badge badge-blue">From MongoDB</span></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn-clear" style="font-size:11px;padding:4px 10px" onclick="loadLog()">↻ Refresh</button>
+          <button class="btn-clear" style="font-size:11px;padding:4px 10px;color:#A32D2D;border-color:#F09595" onclick="clearAll()">🗑 Clear</button>
+        </div>
+      </div>
+      <div class="log-wrap" id="logWrap"><div class="empty">Loading from MongoDB...</div></div>
+    </div>
+  </div>
+
+  <!-- MESSAGE TABLE -->
+  <div class="panel" style="margin-bottom:14px">
+    <div class="panel-head">
+      <div class="panel-title">Unique message store <span class="badge badge-teal">MongoDB collection</span></div>
+      <button class="btn-clear" style="font-size:11px;padding:4px 10px" onclick="loadMessages()">↻ Refresh</button>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Message</th><th>SHA-256</th><th>Count</th><th>First Seen</th><th>Last Seen</th><th>Expires</th></tr></thead>
+        <tbody id="tblBody"><tr><td colspan="6"><div class="empty">Loading from MongoDB...</div></td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="ftr">
+    <span>MsgDeDup v2.0 — Bloom Filter + TTL + MongoDB Live Sync</span>
+    <div class="tech-tags">
+      <span class="tech">Node.js</span><span class="tech">Express.js</span>
+      <span class="tech">MongoDB</span><span class="tech">SHA-256</span>
+      <span class="tech">Bloom Filter</span><span class="tech">TTL Index</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:3001';
+
+// ── SHA-256 (client-side preview only) ──
+async function sha256(msg) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(msg));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+// ── Hash preview as user types ──
+const inp = document.getElementById('msgIn');
+inp.addEventListener('input', async () => {
+  const v = inp.value.trim();
+  document.getElementById('hashPrev').textContent = v ? await sha256(v) : '— start typing to preview hash —';
+});
+
+function setMsg(t) { inp.value = t; inp.dispatchEvent(new Event('input')); }
+function clearIn() {
+  inp.value = '';
+  document.getElementById('hashPrev').textContent = '— start typing to preview hash —';
+  document.getElementById('resp').style.display = 'none';
+}
+
+// ── Check server connection ──
+async function checkServer() {
+  const el = document.getElementById('serverStatus');
+  const txt = document.getElementById('serverStatusText');
+  try {
+    const r = await fetch(`${API}/api/stats`, { signal: AbortSignal.timeout(3000) });
+    if (r.ok) {
+      el.className = 'server-status online';
+      txt.textContent = 'Backend Online';
+      return true;
+    }
+  } catch {}
+  el.className = 'server-status offline';
+  txt.textContent = 'Backend Offline — run node server.js';
+  return false;
+}
+
+// ── SUBMIT to real MongoDB backend ──
+async function submitMsg() {
+  const raw = inp.value.trim();
+  if (!raw) { showResp('Please enter a message.', 'err'); return; }
+
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Submitting...';
+
+  try {
+    const res = await fetch(`${API}/api/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: raw })
+    });
+
+    const data = await res.json();
+
+    if (res.status === 201) {
+      showResp(
+        `✅ ACCEPTED — Saved to MongoDB!\nID: ${data.id}\nHash: ${data.hash.slice(0,24)}...\nBloom: ${data.bloomResult}\nTTL: ${data.ttlDays} days`,
+        'ok'
+      );
+    } else if (res.status === 200) {
+      showResp(
+        `🔁 DUPLICATE — Blocked!\nHash: ${data.hash.slice(0,24)}...\nOccurrences: ${data.occurrences}\nBloom: ${data.bloomResult}\nExpires: ${data.expiresAt ? new Date(data.expiresAt).toLocaleDateString() : 'N/A'}`,
+        'dup'
+      );
+    } else {
+      showResp(`❌ Error: ${data.error}`, 'err');
+    }
+
+    // Auto-refresh all data after submission
+    await Promise.all([loadStats(), loadLog(), loadMessages()]);
+
+  } catch (err) {
+    showResp(`❌ Cannot reach backend!\nMake sure server is running:\ncd backend && node server.js`, 'err');
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Submit to MongoDB';
+}
+
+function showResp(txt, cls) {
+  const r = document.getElementById('resp');
+  r.style.display = 'block';
+  r.className = 'resp ' + cls;
+  r.textContent = txt;
+}
+
+// ── Load stats from MongoDB ──
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/api/stats`);
+    const d = await r.json();
+    document.getElementById('s-total').textContent   = d.totalReceived;
+    document.getElementById('s-unique').textContent  = d.totalUnique;
+    document.getElementById('s-dups').textContent    = d.totalDuplicates;
+    document.getElementById('s-rate').textContent    = d.deduplicationRate + '%';
+    if (d.bloomFilter) {
+      document.getElementById('bf-items').textContent = `Items Tracked: ${d.bloomFilter.itemsTracked}`;
+      document.getElementById('bf-fpr').textContent   = `FP Rate: ${d.bloomFilter.estimatedFalsePositiveRate}`;
+    }
+  } catch {}
+}
+
+// ── Load activity log from MongoDB ──
+async function loadLog() {
+  const wrap = document.getElementById('logWrap');
+  try {
+    const r = await fetch(`${API}/api/messages/log`);
+    const d = await r.json();
+    if (!d.log || d.log.length === 0) {
+      wrap.innerHTML = '<div class="empty">No activity yet — submit a message above</div>';
+      return;
+    }
+    wrap.innerHTML = d.log.map(e => `
+      <div class="log-entry">
+        <span class="ls ${e.status === 'ACCEPTED' ? 'ok' : 'dup'}">${e.status}</span>
+        <div>
+          <div class="log-msg">${esc(e.message)}</div>
+          <div class="log-hash">${e.hash ? e.hash.slice(0,28) + '…' : ''}</div>
+        </div>
+        <div class="log-time">${fmtTime(e.timestamp)}</div>
+      </div>`).join('');
+  } catch {
+    wrap.innerHTML = '<div class="empty">⚠️ Cannot reach backend — is server.js running?</div>';
+  }
+}
+
+// ── Load unique messages table from MongoDB ──
+async function loadMessages() {
+  const tb = document.getElementById('tblBody');
+  try {
+    const r = await fetch(`${API}/api/messages`);
+    const d = await r.json();
+    if (!d.messages || d.messages.length === 0) {
+      tb.innerHTML = '<tr><td colspan="6"><div class="empty">No messages stored yet</div></td></tr>';
+      return;
+    }
+    tb.innerHTML = d.messages.map(m => `
+      <tr>
+        <td style="max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(m.message)}">${esc(m.message)}</td>
+        <td class="hash-chip">${m.hash.slice(0,12)}…</td>
+        <td><span class="cnt">${m.count}×</span></td>
+        <td style="color:#999">${fmtTime(m.timestamp)}</td>
+        <td style="color:#999">${fmtTime(m.lastSeen)}</td>
+        <td><span class="ttl-chip">${m.expiresAt ? fmtDate(m.expiresAt) : '7d'}</span></td>
+      </tr>`).join('');
+  } catch {
+    tb.innerHTML = '<tr><td colspan="6"><div class="empty">⚠️ Cannot reach backend</div></td></tr>';
+  }
+}
+
+// ── Clear all data ──
+async function clearAll() {
+  if (!confirm('Clear all messages and logs from MongoDB?')) return;
+  try {
+    await fetch(`${API}/api/messages`, { method: 'DELETE' });
+    await Promise.all([loadStats(), loadLog(), loadMessages()]);
+    document.getElementById('resp').style.display = 'none';
+  } catch {
+    alert('Cannot reach backend.');
+  }
+}
+
+// ── Helpers ──
+function fmtTime(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+function fmtDate(iso) {
+  if (!iso) return '7d';
+  return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+}
+function esc(s) {
+  if (!s) return '';
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Auto-poll every 5 seconds to stay in sync with MongoDB ──
+async function init() {
+  await checkServer();
+  await Promise.all([loadStats(), loadLog(), loadMessages()]);
+  setInterval(async () => {
+    await Promise.all([loadStats(), loadLog(), loadMessages()]);
+  }, 5000);
+}
+
+init();
+</script>
+</body>
+</html>
